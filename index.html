@@ -29,7 +29,7 @@ th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}th{col
 #msg{min-height:1.5em;color:var(--mut)}
 </style></head><body><main>
 <h1>INVENTORY PT. SUMARAJA INDAH (PROJECT H2-05)</h1>
-<form id="login" class="box" hidden><input name="email" type="email" placeholder="Email" aria-label="Email" required><input name="sandi" type="password" placeholder="Kata sandi" aria-label="Kata sandi" required><button class="pri">Masuk</button></form><button id="keluar" hidden>Keluar akun</button><nav id="nav"></nav><div id="msg" role="status"></div><div id="view"></div>
+<form id="login" class="box" hidden><input name="email" placeholder="User ID" aria-label="User ID" autocomplete="username" autocapitalize="none" required><input name="sandi" type="password" placeholder="Password" aria-label="Password" required><button class="pri">Masuk</button></form><button id="keluar" hidden>Keluar akun</button><nav id="nav"></nav><div id="msg" role="status"></div><div id="view"></div>
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
@@ -39,7 +39,7 @@ th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}th{col
 const today=()=>new Date().toLocaleDateString('sv');
 const kosong=()=>({items:[],tx:[],log:[]});
 let db=kosong(),email='',versi=0,gen=0,antre=Promise.resolve(),tab='Dashboard',q='',hapus=null,eid=null,etx=null,htx=null;
-const log=t=>(db.log=db.log||[]).push({w:new Date().toLocaleString('id-ID'),u:email,t});
+const log=t=>(db.log=db.log||[]).push({w:new Date().toLocaleString('id-ID'),u:email.split('@')[0].toUpperCase(),t});
 const nm=id=>(db.items.find(i=>i.id===id)||{}).nama||'-';
 const sb=supabase.createClient(CONFIG.url,CONFIG.key);
 async function muat(paksa){
@@ -130,8 +130,8 @@ d.save('laporan-inventori-'+today()+'.pdf');
 log('Mengunduh laporan PDF');save();say('Laporan PDF diunduh.');
 }catch(e){say('PDF belum tersimpan. Coba klik Unduh PDF lagi.')}}
 login.addEventListener('submit',async e=>{e.preventDefault();e.stopPropagation();
-const{error}=await sb.auth.signInWithPassword({email:login.elements.email.value,password:login.elements.sandi.value});
-if(error)say('Gagal masuk. Periksa email dan kata sandi.')});
+const{error}=await sb.auth.signInWithPassword({email:login.elements.email.value.trim().toLowerCase()+'@inventoryh205.vercel.app',password:login.elements.sandi.value});
+if(error)say('Gagal masuk. Periksa User ID dan password.')});
 keluar.onclick=()=>sb.auth.signOut();
 sb.auth.onAuthStateChange((ev,ses)=>{setTimeout(()=>{
 const baru=ses?ses.user.email:'';if(baru===email&&ev!=='INITIAL_SESSION')return;
