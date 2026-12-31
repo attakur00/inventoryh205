@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<title>Inventori Gudang</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f0;--card:#fff;--ink:#14302c;--mut:#5d716d;--line:#d8e0de;--acc:#f2b705;--bad:#b83a26;--ok:#1f7a54;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1a18;--card:#162623;--ink:#e6efed;--mut:#94aaa5;--line:#2a3f3b;--bad:#ff8a73;--ok:#63d3a3;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e1a18;--card:#162623;--ink:#e6efed;--mut:#94aaa5;--line:#2a3f3b;--bad:#ff8a73;--ok:#63d3a3;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+[hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'Plus Jakarta Sans',system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:20px 16px}
+h1{font-size:1.5rem;font-weight:800;margin:0 0 12px}h2{font-size:1.05rem;margin:0 0 10px}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+nav button{background:none;border:0;border-bottom:4px solid transparent;border-radius:0;color:var(--mut)}
+nav button[aria-current=page]{color:var(--ink);border-color:var(--acc)}
+button,input,select{font:inherit;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--card)}
+button{cursor:pointer;font-weight:600}.pri{background:var(--acc);border-color:var(--acc);color:#14302c}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:14px}
+.stats .box{margin:0}.stats b{display:block;font-size:2rem;font-weight:800;font-variant-numeric:tabular-nums}
+.stats .main{background:var(--acc);border-color:var(--acc);color:#14302c}.stats span{font-size:.9rem}
+form{display:flex;flex-wrap:wrap;gap:8px}form input,form select{flex:1 1 130px;min-width:0}
+.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:600;font-size:.85rem}
+.bad{color:var(--bad);font-weight:600}.ok{color:var(--ok);font-weight:600}
+.bar{height:10px;border-radius:5px;background:var(--acc);margin:3px 0 10px}
+#msg{min-height:1.5em;color:var(--mut)}
+</style></head><body><main>
+<h1>INVENTORY PT. SUMARAJA INDAH (PROJECT H2-05)</h1>
+<form id="login" class="box" hidden><input name="email" placeholder="User ID" aria-label="User ID" autocomplete="username" autocapitalize="none" required><input name="sandi" type="password" placeholder="Password" aria-label="Password" required><button class="pri">Masuk</button></form><button id="keluar" hidden>Keluar akun</button><nav id="nav"></nav><div id="msg" role="status"></div><div id="view"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script>
+const today=()=>new Date().toLocaleDateString('sv');
+const kosong=()=>({items:[],tx:[],log:[]});
+let db=kosong(),email='',versi=0,gen=0,antre=Promise.resolve(),tab='Dashboard',q='',hapus=null,eid=null,etx=null,htx=null;
+const log=t=>(db.log=db.log||[]).push({w:new Date().toLocaleString('id-ID'),u:email,t});
+const nm=id=>(db.items.find(i=>i.id===id)||{}).nama||'-';
+let token='';try{token=sessionStorage.getItem('token')||''}catch(e){}
+async function api(isi){
+const batas=new Promise((_,no)=>setTimeout(()=>no(new Error('koneksi terlalu lama')),20000));
+const r=await Promise.race([batas,fetch('/api/inventori',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token,...isi})})]);
+const h=await r.json().catch(()=>({pesan:'Server error '+r.status+'. Pastikan folder api sudah terunggah.'}));
+if(!r.ok){if(r.status===401&&isi.aksi!=='login')sesi('');throw new Error(h.pesan)}return h}
+function sesi(t,u){token=t;try{sessionStorage.setItem('token',t);if(u!==undefined)sessionStorage.setItem('user',u)}catch(e){}
+if(u!==undefined)email=u;login.hidden=!!t;keluar.hidden=nav.hidden=view.hidden=!t;if(!t){db=kosong();asli=kosong();versi=0;view.innerHTML=''}}
+async function muat(paksa){if(!token)return;
+try{const h=await api({aksi:'muat'});if(paksa||h.versi!==versi){db=h.data;asli=salin(db);versi=h.versi;etx=htx=null;render()}return true}catch(e){say(e.message);return false}}
+const salin=v=>JSON.parse(JSON.stringify(v));let asli=kosong();
+const kunci=v=>{nav.inert=view.inert=keluar.inert=v;view.style.opacity=v?.5:1};
+// Layar hanya memakai data yang sudah dikonfirmasi database.
+async function save(){
+const calon=salin(db);db=salin(asli);kunci(true);
+await null;const pesan=msg.textContent;say('Menyimpan ke database, mohon tunggu...');
+try{const h=await api({aksi:'simpan',data:calon,versi});db=calon;asli=salin(calon);versi=h.versi;render();say(pesan)}
+catch(e){const terbaca=await muat(true);if(!terbaca)render();
+say(terbaca?'GAGAL dikonfirmasi ('+e.message+'). Tabel sudah disamakan dengan database, periksa sebelum mengulang input.':'GAGAL: tidak ada koneksi ke database. Data baru tidak ditampilkan. Setelah internet normal, muat ulang halaman dan periksa sebelum mengulang input.')}
+kunci(false)}
+const say=t=>msg.textContent=t;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const sum=(id,t)=>db.tx.filter(x=>(!id||x.id===id)&&x.tipe===t).reduce((a,x)=>a+x.qty,0);
+const sisa=id=>sum(id,'Masuk')-sum(id,'Keluar');
+const status=i=>{const s=sisa(i.id);return s<=0?'<span class="bad">Habis</span>':'<span class="ok">Tersedia</span>'};
+const table=(h,r,kosong)=>r.length?`<div class="scroll"><table><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${r.map(c=>`<tr>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</table></div>`:`<p>${kosong}</p>`;
+const rows=()=>table(['Kode','Nama','Kategori','Masuk','Keluar','Sisa','Status','Keterangan',''],db.items.filter(i=>(i.sku+i.nama+i.kat).toLowerCase().includes(q)).map(i=>[esc(i.sku),esc(i.nama),esc(i.kat),sum(i.id,'Masuk'),sum(i.id,'Keluar'),`<b>${sisa(i.id)}</b>`,status(i),esc(i.ket||'-'),`<button data-edit="${i.id}">Edit</button> <button data-del="${i.id}">${hapus===i.id?'Yakin hapus?':'Hapus'}</button>`]),'Barang tidak ditemukan. Tambahkan lewat formulir di atas.');
+const riwayat=(n,aksi)=>table(['Tanggal','Barang/Alat','Jenis','Jumlah','Keterangan',...(aksi?['Aksi']:[])],db.tx.slice().reverse().slice(0,n).map(x=>[x.tgl,esc((db.items.find(i=>i.id===x.id)||{}).nama||'-'),x.tipe,x.qty,esc(x.ket||'-'),...(aksi?[`<button data-etx="${db.tx.indexOf(x)}">Edit</button> <button data-htx="${db.tx.indexOf(x)}">${htx===x?'Yakin hapus?':'Hapus'}</button>`]:[])]),'Belum ada catatan keluar masuk.');
+function formEdit(){
+const i=db.items.find(x=>x.id===eid);if(!i||tab!=='Barang/Alat')return;
+view.firstElementChild.innerHTML=`<h2>Edit ${esc(i.nama)}</h2><p>Jumlah stok diubah lewat menu Keluar Masuk.</p><form id="fe">${[['sku','Kode barang'],['nama','Nama barang'],['kat','Kategori'],['ket','Keterangan']].map(([k,l])=>`<label style="flex:1 1 160px">${l}<input name="${k}" style="width:100%" value="${esc(i[k]??'')}" ${k==='ket'?'':'required'}></label>`).join('')}<button class="pri">Simpan perubahan</button><button type="button" id="batal">Batal</button></form>`;}
+function formTx(){
+if(!etx||tab!=='Keluar Masuk')return;
+for(const k of ['id','tipe','qty','ket'])ft.elements[k].value=etx[k]??'';
+view.querySelector('h2').textContent='Edit catatan tanggal '+etx.tgl;
+ft.querySelector('.pri').textContent='Simpan perubahan';
+ft.insertAdjacentHTML('beforeend','<button type="button" id="batal">Batal</button>');}
+const minus=()=>db.items.some(i=>sisa(i.id)<0);
+function render(){draw();formEdit();formTx()}
+function draw(){
+nav.innerHTML=['Dashboard','Barang/Alat','Keluar Masuk','Laporan','Log Aktivitas'].map(t=>`<button data-tab="${t}" ${t===tab?'aria-current="page"':''}>${t}</button>`).join('');
+if(tab==='Dashboard'){
+const low=db.items.filter(i=>sisa(i.id)<=0);
+view.innerHTML=`<div class="stats">${[['Sisa stok (unit)',db.items.reduce((a,i)=>a+sisa(i.id),0),'main'],['Jenis barang',db.items.length],['Total masuk',sum(null,'Masuk')],['Total keluar',sum(null,'Keluar')],['Barang habis',low.length]].map(s=>`<div class="box ${s[2]||''}"><span>${s[0]}</span><b>${s[1]}</b></div>`).join('')}</div>
+<div class="box"><h2>Sisa per barang/alat</h2>${[...new Set(db.items.map(i=>i.kat.trim().toUpperCase()))].sort().map(k=>`<h2 style="margin-top:18px">${esc(k)}</h2>${table(['Kode','Nama barang/alat','Sisa','Status'],db.items.filter(i=>i.kat.trim().toUpperCase()===k).map(i=>[esc(i.sku),esc(i.nama),`<b>${sisa(i.id)}</b>`,status(i)]),'')}`).join('')||'Belum ada barang.'}</div>
+<div class="box"><h2>Barang habis</h2>${table(['Nama','Sisa','Status'],low.map(i=>[esc(i.nama),sisa(i.id),status(i)]),'Tidak ada barang yang habis.')}</div>
+<div class="box"><h2>Keluar masuk terbaru</h2>${riwayat(5)}</div>`;
+}else if(tab==='Log Aktivitas'){
+view.innerHTML=`<div class="box"><h2>Log aktivitas</h2>${table(['Waktu','Petugas','Aktivitas'],(db.log||[]).slice().reverse().map(x=>[esc(x.w),esc(x.u||'-'),esc(x.t)]),'Belum ada aktivitas tercatat.')}</div>`;
+}else if(tab==='Laporan'){
+view.innerHTML=`<div class="box"><h2>Laporan PDF</h2><p>Berisi rekap stok saat ini dan catatan keluar masuk pada periode yang dipilih. Kosongkan tanggal untuk memuat semua catatan.</p><form onsubmit="return false"><label>Dari tanggal <input id="dari" type="date"></label><label>Sampai tanggal <input id="sampai" type="date"></label><button type="button" id="pdf" class="pri">Unduh PDF</button></form></div>`;
+}else if(tab==='Barang/Alat'){
+view.innerHTML=`<div class="box"><h2>Tambah barang/alat</h2><form id="fb"><input name="sku" placeholder="Kode barang" aria-label="Kode barang" required><input name="nama" placeholder="Nama barang" aria-label="Nama barang" required><input name="kat" placeholder="Kategori" aria-label="Kategori" required><input name="awal" type="number" min="0" step="1" placeholder="Stok awal" aria-label="Stok awal" required><input name="ket" placeholder="Keterangan (opsional)" aria-label="Keterangan"><button class="pri">Tambah barang</button></form></div>
+<div class="box"><input id="cari" placeholder="Cari kode, nama, atau kategori" aria-label="Cari barang" value="${esc(q)}" style="width:100%"><div id="list">${rows()}</div></div>`;
+}else{
+view.innerHTML=`<div class="box"><h2>Catat barang masuk atau keluar</h2><form id="ft"><select name="id" aria-label="Barang" required>${db.items.map(i=>`<option value="${i.id}">${esc(i.nama)} (sisa ${sisa(i.id)})</option>`).join('')}</select><select name="tipe" aria-label="Jenis"><option>Masuk</option><option>Keluar</option></select><input name="qty" type="number" min="1" step="1" placeholder="Jumlah" aria-label="Jumlah" required><input name="ket" placeholder="Keterangan, misal: dipinjam Budi" aria-label="Keterangan"><button class="pri">Simpan catatan</button></form></div><div class="box"><h2>Riwayat</h2>${riwayat(1e4,true)}</div>`;
+}}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+if(b.dataset.edit){eid=b.dataset.edit;say('');render();scrollTo(0,0)}
+else if(b.dataset.etx){etx=db.tx[b.dataset.etx];htx=null;say('');render();scrollTo(0,0)}
+else if(b.dataset.htx){const x=db.tx[b.dataset.htx];if(htx!==x){htx=x}else{const lama=db.tx;db.tx=lama.filter(y=>y!==x);htx=null;etx=null;if(minus()){db.tx=lama;say('Tidak bisa dihapus karena stok akan menjadi minus.')}else{log('Menghapus catatan '+x.tipe.toLowerCase()+': '+nm(x.id)+', jumlah '+x.qty);save();say('Catatan dihapus.')}}render()}
+else if(b.id==='batal'){eid=etx=null;say('');render()}
+else if(b.dataset.tab){tab=b.dataset.tab;hapus=eid=etx=htx=null;antre=antre.then(()=>muat());say('');render()}
+else if(b.dataset.del){const id=b.dataset.del;if(hapus!==id){hapus=id}else{log('Menghapus barang: '+nm(id)+', jumlah dihapus '+sisa(id)+' (total masuk '+sum(id,'Masuk')+', keluar '+sum(id,'Keluar')+')');db.items=db.items.filter(i=>i.id!==id);db.tx=db.tx.filter(x=>x.id!==id);hapus=eid=null;save();say('Barang dihapus.')}render()}
+else if(b.id==='pdf'){pdf()}});
+document.addEventListener('input',e=>{if(e.target.id==='cari'){q=e.target.value.toLowerCase();list.innerHTML=rows()}});
+document.addEventListener('change',e=>{if(e.target.id==='pilih'){eid=e.target.value;say('');render()}});
+document.addEventListener('submit',e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));
+if(e.target.id==='fe'){const i=db.items.find(x=>x.id===eid),sku=f.sku.trim();
+if(db.items.some(x=>x.id!==eid&&x.sku.toLowerCase()===sku.toLowerCase()))return say('Kode barang sudah dipakai. Gunakan kode lain.');
+const baru={sku,nama:f.nama.trim(),kat:f.kat.trim(),ket:f.ket.trim()},ubah=Object.keys(baru).filter(k=>String(i[k]??'')!==String(baru[k])).map(k=>k+': '+(i[k]||'-')+' → '+(baru[k]===''?'-':baru[k]));
+if(!ubah.length)return say('Tidak ada perubahan.');
+log('Mengedit '+i.nama+' ('+ubah.join(', ')+')');Object.assign(i,baru);eid=null;say('Perubahan disimpan.')}
+else if(e.target.id==='fb'){const sku=f.sku.trim();if(db.items.some(i=>i.sku.toLowerCase()===sku.toLowerCase()))return say('Kode barang sudah dipakai. Gunakan kode lain.');
+const id='b'+Date.now();db.items.push({id,sku,nama:f.nama.trim(),kat:f.kat.trim(),ket:f.ket.trim()});if(+f.awal>0)db.tx.push({id,tipe:'Masuk',qty:+f.awal,tgl:today(),ket:'Stok awal'});log('Menambah barang: '+f.nama.trim()+', stok awal '+f.awal);say('Barang ditambahkan.')}
+else if(etx){const lama={...etx};Object.assign(etx,{id:f.id,tipe:f.tipe,qty:+f.qty,ket:f.ket.trim()});
+if(minus()){Object.assign(etx,lama);return say('Stok tidak cukup untuk perubahan ini.')}
+log('Mengedit catatan: '+[lama,etx].map(x=>x.tipe+' '+nm(x.id)+' '+x.qty+(x.ket?' ('+x.ket+')':'')).join(' \u2192 '));etx=null;say('Perubahan disimpan.')}
+else{if(f.tipe==='Keluar'&&+f.qty>sisa(f.id))return say('Stok tidak cukup. Sisa saat ini '+sisa(f.id)+'.');db.tx.push({id:f.id,tipe:f.tipe,qty:+f.qty,tgl:today(),ket:f.ket.trim()});log('Barang '+f.tipe.toLowerCase()+': '+nm(f.id)+', jumlah '+f.qty+(f.ket.trim()?' ('+f.ket.trim()+')':''));say('Catatan disimpan.')}
+save();render()});
+async function pdf(){
+const a=dari.value,z=sampai.value;
+if(a&&z&&a>z)return say('Tanggal awal harus sebelum tanggal akhir.');
+try{
+const d=new jspdf.jsPDF({orientation:'landscape'}),head={fillColor:[20,48,44]};
+d.setFontSize(15);d.text('INVENTORY PT. SUMARAJA INDAH (PROJECT H2-05)',14,15);
+d.setFontSize(11);d.text('Laporan Inventori Barang/Alat',14,22);
+d.text('Dicetak: '+today()+'   Periode: '+(a||'awal')+' s.d. '+(z||today()),14,28);
+d.text('Rekap stok per '+today(),14,37);
+d.autoTable({startY:40,headStyles:head,head:[['Kode','Nama','Kategori','Masuk','Keluar','Sisa','Keterangan']],body:db.items.map(i=>[i.sku,i.nama,i.kat,sum(i.id,'Masuk'),sum(i.id,'Keluar'),sisa(i.id),i.ket||'-'])});
+let y=d.lastAutoTable.finalY+10;if(y>180){d.addPage();y=15}
+d.text('Catatan keluar masuk',14,y);
+d.autoTable({startY:y+3,headStyles:head,head:[['Tanggal','Barang/Alat','Jenis','Jumlah','Keterangan']],body:db.tx.filter(x=>(!a||x.tgl>=a)&&(!z||x.tgl<=z)).map(x=>[x.tgl,(db.items.find(i=>i.id===x.id)||{}).nama||'-',x.tipe,x.qty,x.ket||'-'])});
+y=d.lastAutoTable.finalY+14;if(y>170){d.addPage();y=20}
+d.text('Dibuat oleh,',30,y);d.text('Diketahui oleh,',220,y);d.text('(........................)',24,y+25);d.text('(........................)',214,y+25);
+d.save('laporan-inventori-'+today()+'.pdf');
+log('Mengunduh laporan PDF');save();say('Laporan PDF diunduh.');
+}catch(e){say('PDF belum tersimpan. Coba klik Unduh PDF lagi.')}}
+login.addEventListener('submit',async e=>{e.preventDefault();e.stopPropagation();say('Memeriksa...');
+const user=login.elements.email.value.trim();
+try{const h=await api({aksi:'login',user,sandi:login.elements.sandi.value});sesi(h.token,user.toUpperCase());login.reset();say('');muat(true)}catch(x){say(x.message)}});
+keluar.onclick=()=>{sesi('');say('')};
+try{email=sessionStorage.getItem('user')||''}catch(e){}
+sesi(token);muat(true);
+</script></body></html>
